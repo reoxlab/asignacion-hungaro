@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Asignación óptima (algoritmo húngaro) en Morelia (Reox Lab).
 
-Ocho repartidores y ocho pedidos repartidos por la ciudad. El reparto
-voraz asigna en orden a cada repartidor su pedido vialmente más cercano;
-el algoritmo húngaro (Kuhn-Munkres) encuentra el reparto de costo total
-mínimo. Las distancias son viales reales (Dijkstra sobre OpenStreetMap).
+Serie «Algoritmos en Morelia» 10/14. Ocho repartidores y ocho pedidos
+repartidos por la ciudad. El reparto voraz asigna en orden a cada
+repartidor su pedido vialmente más cercano; el algoritmo húngaro
+(Kuhn-Munkres) encuentra el reparto de costo total mínimo. Las
+distancias son viales reales (Dijkstra sobre OpenStreetMap, respetando
+sentidos únicos) y el óptimo se verifica por fuerza bruta en los tests
+(8! = 40 320 repartos posibles).
 
 Al ejecutarse imprime las cifras medidas y las guarda en cifras.json.
 """
@@ -43,12 +46,12 @@ def hungaro(costo):
     """Algoritmo húngaro (Kuhn-Munkres) para asignación de costo mínimo.
 
     Parámetros: matriz cuadrada de costos costo[i][j] (repartidor i,
-    pedido j) en metros.
-    Devuelve: lista asignacion donde asignacion[i] es el pedido del
-    repartidor i, con costo total mínimo garantizado.
+    pedido j) en metros. Devuelve: lista asignacion donde
+    asignacion[i] es el pedido del repartidor i, con costo total
+    mínimo garantizado. Potenciales u/v: cada fila y columna resta su
+    mínimo y el reparto óptimo se lee en los ceros que quedan.
     """
     n = len(costo)
-    # Potenciales u (filas) y v (columnas); p[j] = fila asignada a j.
     u = [0.0] * (n + 1)
     v = [0.0] * (n + 1)
     p = [0] * (n + 1)
@@ -118,11 +121,31 @@ def costo_total(asignacion, costo):
     return sum(costo[i][j] for i, j in enumerate(asignacion))
 
 
+def reducciones(costo):
+    """Etapas visibles del húngaro: restar mínimos de fila y de columna.
+
+    Parámetros: matriz de costos en metros. Devuelve: dict con la
+    matriz tras restar el mínimo de cada fila, tras restar además el
+    mínimo de cada columna, y cuántos ceros quedan (el óptimo se lee
+    entre esos ceros tras los ajustes de potenciales).
+    """
+    tras_filas = [[c - min(fila) for c in fila] for fila in costo]
+    min_col = [min(tras_filas[i][j] for i in range(len(costo)))
+               for j in range(len(costo))]
+    tras_columnas = [[tras_filas[i][j] - min_col[j]
+                      for j in range(len(costo))]
+                     for i in range(len(costo))]
+    ceros = sum(1 for fila in tras_columnas for c in fila if c < 1e-9)
+    return {"tras_filas": tras_filas, "tras_columnas": tras_columnas,
+            "ceros": ceros}
+
+
 def medir():
     """Mide distancias viales y compara reparto voraz contra húngaro.
 
-    Devuelve: dict con nodos, vista, paneles, matriz de costos, rutas
-    viales y ambas asignaciones para cifras y tests.
+    Devuelve: dict con nodos, aristas, nodos de repartidores y pedidos,
+    matriz de costos y rutas viales 8×8, ambas asignaciones y las
+    reducciones del húngaro, para cifras, tests y render.
     """
     nodos, aristas = cargar_grafo()
     ady = adyacencia(nodos, aristas, dirigida=True)
@@ -139,54 +162,48 @@ def medir():
             fila_r.append(res["ruta"])
         costo.append(fila_c)
         rutas.append(fila_r)
-
-    voraz = reparto_voraz(costo)
-    optimo = hungaro(costo)
-
-    def panel(nombre, asignacion, color):
-        """Panel con las rutas viales de una asignación, en orden."""
-        segmentos = []
-        for i, j in enumerate(asignacion):
-            ruta = rutas[i][j]
-            segmentos += [(a, b, color, 5) for a, b in zip(ruta, ruta[1:])]
-        marcas = [(repartidores[i], REPARTIDORES[i][0].split(" ·")[0],
-                   "blanco", 12) for i in range(len(repartidores))]
-        marcas += [(pedidos[j], PEDIDOS[j][0], "vino", 12)
-                   for j in range(len(pedidos))]
-        return {"nombre": nombre, "segmentos": segmentos,
-                "marcas": marcas, "rutas": [],
-                "contador": {"plantilla": "{v} km en total", "inicio": 0,
-                             "fin": costo_total(asignacion, costo) / 1000.0,
-                             "decimales": 2}}
-
-    paneles = [panel("Reparto voraz", voraz, "dorado"),
-               panel("Algoritmo húngaro · óptimo", optimo, "vino")]
     return {
-        "nodos": nodos, "aristas_vista": aristas,
-        "recuadro_ids": repartidores + pedidos, "paneles": paneles,
-        "costo": costo, "voraz": voraz, "optimo": optimo,
+        "nodos": nodos, "aristas": aristas,
+        "repartidores": repartidores, "pedidos": pedidos,
+        "nombres_repartidores": [n for n, _, _ in REPARTIDORES],
+        "nombres_pedidos": [n for n, _, _ in PEDIDOS],
+        "costo": costo, "rutas": rutas,
+        "voraz": reparto_voraz(costo), "optimo": hungaro(costo),
+        "reducciones": reducciones(costo),
     }
 
 
 def cifras(medicion):
     """Extrae las cifras publicables de una medición.
 
-    Parámetros: el dict de ``medir``.
-    Devuelve: dict JSON-serializable con km de cada reparto, ahorro y
-    cuántos emparejamientos cambian entre voraz y óptimo.
+    Parámetros: el dict de ``medir``. Devuelve: dict JSON-serializable
+    con km de cada reparto, ahorro, emparejamientos que cambian y el
+    caso extremo (repartidor que más gana al pasar al óptimo).
     """
     costo = medicion["costo"]
     km_voraz = costo_total(medicion["voraz"], costo) / 1000.0
     km_optimo = costo_total(medicion["optimo"], costo) / 1000.0
     cambios = sum(1 for a, b in zip(medicion["voraz"], medicion["optimo"])
                   if a != b)
+    ganancias = [(costo[i][medicion["voraz"][i]]
+                  - costo[i][medicion["optimo"][i]]) / 1000.0
+                 for i in range(len(costo))]
+    i_max = max(range(len(costo)), key=lambda i: ganancias[i])
     return {
         "repartidores": len(REPARTIDORES),
+        "pedidos": len(PEDIDOS),
+        "repartos_posibles": 40320,
         "km_voraz": km_voraz,
         "km_optimo": km_optimo,
         "ahorro_km": km_voraz - km_optimo,
         "ahorro_pct": 100.0 * (km_voraz - km_optimo) / km_voraz,
         "emparejamientos_que_cambian": cambios,
+        "ceros_tras_reducir": medicion["reducciones"]["ceros"],
+        "mayor_ganancia": {
+            "repartidor": medicion["nombres_repartidores"][i_max],
+            "km_voraz": costo[i_max][medicion["voraz"][i_max]] / 1000.0,
+            "km_optimo": costo[i_max][medicion["optimo"][i_max]] / 1000.0,
+        },
     }
 
 

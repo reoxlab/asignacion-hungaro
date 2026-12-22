@@ -1,8 +1,16 @@
 {
   "repartidores": 8,
+  "pedidos": 8,
+  "repartos_posibles": 40320,
   "km_voraz": 26.094839999999998,
   "km_optimo": 19.17482,
   "ahorro_km": 6.920019999999997,
   "ahorro_pct": 26.51872937331671,
-  "emparejamientos_que_cambian": 6
+  "emparejamientos_que_cambian": 6,
+  "ceros_tras_reducir": 11,
+  "mayor_ganancia": {
+    "repartidor": "R8 · suroriente",
+    "km_voraz": 5.990149999999997,
+    "km_optimo": 1.71869
+  }
 }
